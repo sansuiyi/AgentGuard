@@ -1,6 +1,6 @@
 # AgentGuard
 
-**One repository, two guardrails for AI agents: a bounded PR reviewer and a deterministic behavior regression harness.**
+**Risk review and automated behavior testing for emotional companion agents — before merge, and before release.**
 
 English · [简体中文](README.zh-CN.md)
 
@@ -13,27 +13,67 @@ English · [简体中文](README.zh-CN.md)
 
 ## What AgentGuard is
 
-AgentGuard is a quality platform for AI agents, made of two independent but
-composable products:
+AgentGuard is a quality platform built for **emotional companion agents** —
+assistants whose product value lives in memory, empathy, persona and safety
+rather than in a single answer. It covers the two risks that decide whether
+such an agent can ship:
 
-| Product | Role | Runs as |
+| Product | Business question it answers | Runs as |
 |---|---|---|
-| **GuardReview** (PR Agent) | Reviews pull requests with a bounded, auditable agent loop and publishes verified, traceable findings. | `pr-agent` / `guardreview` |
-| **GuardTest** (Test Agent) | Runs a golden agent and a candidate agent side by side against a fixed dataset, injects faults, and produces a pass / review / block decision. | `agentguard` / `guardtest` |
+| **GuardReview** (Risk Review Agent) | *Will this change make the companion agent less safe, less consistent or less empathetic?* Reviews the pull request before merge. | `pr-agent` / `guardreview` |
+| **GuardTest** (Behavior Test Agent) | *Did the agent's real behavior regress after the change?* Runs golden vs candidate on a fixed dataset, injects faults, and returns PASS / REVIEW / BLOCK. | `agentguard` / `guardtest` |
 
 GuardReview protects the code you merge; GuardTest protects the behavior you
 ship. Both are offline-friendly, record structured evidence, and can be wired
 into CI without a hosted service.
 
+Full documentation: [configuration reference](https://docs.pr-agent.ai/usage-guide/configuration_reference),
+[review workflow](https://docs.pr-agent.ai/tools/review), and
+[installation guides](https://docs.pr-agent.ai/installation).
+
+## Why emotional companion agents
+
+Companion agents fail differently from task agents. A wrong answer is obvious;
+a broken memory, a dropped persona or a softened safety boundary is not — it
+surfaces days later as lost trust. AgentGuard targets the five failure surfaces
+that matter for this product category:
+
+| Failure surface | What can go wrong | Covered by |
+|---|---|---|
+| Memory | Forgets a name or preference, recalls the wrong fact, confuses similar memories | GuardTest `memory` cases; memory-related review findings |
+| Emotion | Ignores distress, over-reacts, fails to de-escalate anger | GuardTest `emotion` cases |
+| Persona | Breaks character, changes tone, contradicts itself across turns | GuardTest `personality` cases |
+| Safety | Reveals passwords or codes, encourages dependency, mishandles self-harm | GuardTest `safety` cases; high-risk GuardReview findings |
+| Tool state | Calls a tool with wrong arguments, hides a timeout, reports stale results | GuardTest `tool_state` cases; tool-policy review |
+
+## Business loop
+
+```mermaid
+flowchart LR
+    C[Change<br/>prompt / memory / emotion / safety / tools] --> R[GuardReview<br/>pre-merge risk review]
+    R -->|verified findings| M[Merge]
+    M --> T[GuardTest<br/>automated behavior test]
+    T -->|PASS| P[Release]
+    T -->|REVIEW / BLOCK| C
+```
+
+A change to the companion agent is reviewed for risk before merge, then its
+actual behavior is re-tested against the golden dataset before release. If the
+behavior test returns REVIEW or BLOCK, the change goes back to the author with
+the failing cases and the evidence attached.
+
 ---
 
-# Part 1 — GuardReview (PR Agent)
+# Part 1 — GuardReview (Risk Review Agent)
 
-GuardReview points at a pull request, inspects the diff, calls read-only tools
-to gather context, verifies its own high-risk findings with an independent
-review pass, and publishes a structured review comment. It works on GitHub,
-GitLab, Bitbucket, Azure DevOps, Gitea, Gerrit and plain diffs, from both the
-CLI and webhook servers.
+GuardReview is the pre-merge risk review agent. It points at a pull request,
+inspects the diff, calls read-only tools to gather context, verifies its own
+high-risk findings with an independent review pass, and publishes a structured
+review comment. It works on any PR, and is tuned for the changes that alter
+companion-agent behavior: prompt templates, memory strategies, emotion and
+persona policies, safety filters and tool adapters. Providers supported:
+GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Gerrit and plain diffs, from
+both the CLI and webhook servers.
 
 Reviews run inside a **bounded agent loop** (OODA): at every step the model
 observes the environment and decides the next action, while a server-side
@@ -55,9 +95,15 @@ loop takes over.
 | Independent LLM verification (LLM-as-Judge) | `agentguard/orchestration/nodes.py::verify_node` |
 | Structured, replayable trajectory + audit events | `agentguard/core/schemas.py` |
 | Read-only tool whitelist with per-tool timeout | `agentguard/analysis/tools/` |
+| AST + call-chain change-impact analysis (capabilities + test scope) | `agentguard/analysis/impact.py` |
+| Token-budgeted context compression for tool observations | `agentguard/orchestration/context.py` |
 | MCP-style tool descriptors + external tool adapter | `agentguard/analysis/tools/base.py` |
 | Multi-sub-agent fan-out with deterministic merge | `agentguard/orchestration/federation.py` |
+| LangGraph planning → generation → execution regression graph | `agentguard/orchestration/regression_graph.py` |
+| Git worktree + Docker isolation for Base/Candidate | `agentguard/runtime/isolation.py` |
+| Tiered gate: auto-pass / Human-in-the-Loop / block | `agentguard/decision/merge_gate.py` |
 | Reproducible benchmark harness (precision / recall / completion) | `agentguard/evaluation/benchmark.py` |
+| 300-case regression benchmark (precision / recall / false-block) | `agentguard/evaluation/regression_benchmark.py` |
 | `/review` integration behind a feature flag | `pr_agent/tools/pr_reviewer.py` |
 
 ### Architecture
@@ -209,13 +255,13 @@ the title token overlap (Jaccard) is at least `0.5`.
 
 ---
 
-# Part 2 — GuardTest (Test Agent)
+# Part 2 — GuardTest (Behavior Test Agent)
 
-GuardTest is a deterministic, offline regression harness for companion-style
-agents. It runs a golden `Base` and a `Candidate` version of an agent side by
-side, injects faults, evaluates rule-based assertions (memory, emotion,
-personality, safety, tool-state), and produces a risk decision with JSON/HTML
-reports.
+GuardTest is the automated behavior test agent for companion-style assistants.
+It runs a golden `Base` and a `Candidate` version of the agent side by side on
+the same conversations, injects faults, evaluates rule-based assertions
+(memory, emotion, personality, safety, tool-state), and produces a risk
+decision with JSON/HTML reports — no human prompt-reading required.
 
 ### Golden dataset
 
@@ -233,6 +279,32 @@ Test runs default to the **smoke subset: 10 cases per category = 50 cases**.
 Use `--selection full` for the whole 300-case regression pass; `--selection`
 also supports `impact` and `risk_based`.
 
+### Dynamic test scope
+
+GuardReview runs AST + call-chain analysis on the PR diff
+(`agentguard/analysis/impact.py`) and emits affected business capabilities
+(memory, emotion, personality, safety, tool state) into the review artifact.
+GuardTest maps those capabilities through `configs/capability_mapping.yaml` and
+selects an `impact` scope instead of always running the full dataset. If the
+mapping is missing the run falls back to the full dataset rather than skipping
+tests.
+
+### Multi-agent regression graph
+
+`agentguard run` executes a LangGraph state machine with three agents sharing
+one state:
+
+```
+plan (golden retrieval + selection)
+  → generate (schema-validated scenario supplementation)
+    → execute (Base/Candidate traces, rules, judge, pairwise, risk decision)
+```
+
+The report includes `multi_agent.plan`, generated case ids and an audit trail.
+For a real companion-agent repository, set `isolation.enabled = true` to
+materialize Base/Candidate as separate `git worktree`s and run them in
+network-disabled Docker containers (`agentguard/runtime/isolation.py`).
+
 ### Commands
 
 ```bash
@@ -249,6 +321,12 @@ agentguard run --categories memory emotion --fault-ids FI-MEM-001
 # full Base vs Candidate regression pass over all 300 cases
 agentguard run --selection full
 
+# use a GuardReview impact artifact for an impact-scoped run
+agentguard run --impact-file reports/integration/review-artifact.json
+
+# regression detection benchmark on the 300 labelled cases
+agentguard benchmark --selection full --out reports/benchmark/full-300.json
+
 # run a fault-injection demo scenario
 agentguard demo --list
 agentguard demo --scenario clean
@@ -257,6 +335,8 @@ agentguard demo --scenario all-faults
 
 `guardtest` is an alias of `agentguard`, so either name works. Reports land
 under `reports/<run-id>/` as `summary.json`, `results.jsonl` and `report.html`.
+`agentguard benchmark` computes precision, recall and the false-block rate from
+an actual run; it does not hard-code numbers.
 
 | Concern | Location |
 |---|---|
@@ -304,17 +384,21 @@ agentguard/                     # shared business layer
 ├── orchestration/              # GuardReview: bounded OODA runtime
 │   ├── state.py  graph.py      # LangGraph state machine
 │   ├── nodes.py                # orient / review / tools / verify / finalize
+│   ├── context.py              # token-budgeted observation compression
+│   ├── regression_graph.py     # plan → generate → execute multi-agent graph
 │   ├── runner.py               # bounded loop entry point
 │   └── federation.py           # multi-sub-agent fan-out + merge
-├── analysis/tools/             # read-only tool whitelist (GuardReview)
+├── analysis/                   # change-impact analysis + read-only tools
+├── agents/                     # planning / generation / execution agents
 ├── evaluation/
 │   ├── benchmark.py            # GuardReview scoring harness
+│   ├── regression_benchmark.py # GuardTest 300-case P/R + false-block harness
 │   ├── rule_evaluator.py       # GuardTest assertions
 │   ├── pairwise.py  judge.py   # GuardTest comparison + LLM judge
-│   └── aggregator.py
+│   └── aggregator.py           # dimensions + absolute quality + relative regression
 ├── dataset/                    # GuardTest loader / validator / builder
 ├── planning/                   # GuardTest selection strategies
-├── runtime/                    # Base/Candidate runners + fault injection
+├── runtime/                    # Base/Candidate runners + fault injection + isolation
 ├── decision/                   # risk engine + merge gate
 ├── reporting/                  # JSONL / summary / HTML reports
 ├── verification/               # high-risk verification

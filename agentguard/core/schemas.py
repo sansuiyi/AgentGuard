@@ -147,3 +147,5 @@ class AgentState(BaseModel):
     audit_events: List[AuditEvent] = Field(default_factory=list)
     # Structured, replayable trajectory of every node visit.
     trajectory: List[TrajectoryStep] = Field(default_factory=list)
+    # Harness context-compression counters (tokens before/after, dropped items).
+    context_stats: dict[str, int] = Field(default_factory=dict)

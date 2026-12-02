@@ -38,6 +38,41 @@ class DemoConfig(BaseModel):
     base_latency_ms: float = 5.0
 
 
+class IntegrationConfig(BaseModel):
+    """GuardReview → GuardTest orchestration settings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    output_dir: str = "reports/integration"
+    # When the capability mapping is missing, the full golden dataset must run
+    # rather than silently skipping behavior tests.
+    force_full_when_mapping_unavailable: bool = True
+    min_sha_length: int = 7
+    block_on_critical_review_finding: bool = True
+    review_on_high_review_finding: bool = True
+    critical_confidence_threshold: float = 0.6
+
+
+class IsolationConfig(BaseModel):
+    """Git worktree + Docker isolation for Base/Candidate execution.
+
+    Disabled by default: the offline demo runs in-process. When enabled, each
+    version is materialized as an independent git worktree and executed inside a
+    container, so the two versions can never share files or runtime state.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    repository: str = "."
+    worktree_root: str = "reports/worktrees"
+    image: str = ""
+    docker_bin: str = "docker"
+    network: str = "none"
+    timeout_seconds: float = 120.0
+    adapter: str = "agentguard.runtime.demo_agent:DemoAgent"
+
+
 class Config(BaseModel):
     """Top-level platform configuration."""
 
@@ -59,3 +94,5 @@ class Config(BaseModel):
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     demo: DemoConfig = Field(default_factory=DemoConfig)
+    integration: IntegrationConfig = Field(default_factory=IntegrationConfig)
+    isolation: IsolationConfig = Field(default_factory=IsolationConfig)

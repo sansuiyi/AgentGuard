@@ -1,5 +1,6 @@
 """Read-only tools available to analysis agents."""
 
+from agentguard.analysis.impact import AnalyzeImpactTool
 from agentguard.analysis.tools.base import (
     MCPToolAdapter,
     MCPToolDescriptor,
@@ -14,6 +15,7 @@ from agentguard.analysis.tools.static_analysis import RunStaticAnalysisTool
 from agentguard.analysis.tools.workspace_read import WORKSPACE_TOOL_NAME, build_workspace_tool
 
 __all__ = [
+    "AnalyzeImpactTool",
     "FindReferencesTool",
     "MCPToolAdapter",
     "MCPToolDescriptor",

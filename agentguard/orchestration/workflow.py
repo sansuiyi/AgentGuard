@@ -2,7 +2,11 @@
 
 Ties together selection -> dual-version execution -> rule evaluation -> pairwise
 regression -> risk decision -> verification -> merge gate -> reporting. This is
-the single entry point that both ``run`` and ``demo`` commands call.
+the single entry point that ``run`` and ``demo`` call.
+
+Trace collection is separated from evaluation so the same evaluation pipeline can
+consume in-process demo traces or traces produced by the Git worktree + Docker
+isolation runner.
 """
 
 from __future__ import annotations
@@ -11,7 +15,7 @@ from pathlib import Path
 
 from agentguard.config.schemas import Config
 from agentguard.core.enums import CaseStatus, Version
-from agentguard.core.models import EvaluationResult, TestCase
+from agentguard.core.models import AgentTrace, EvaluationResult, TestCase
 from agentguard.decision.merge_gate import merge_action
 from agentguard.decision.risk_engine import RiskEngine
 from agentguard.evaluation.aggregator import aggregate
@@ -55,16 +59,46 @@ class Workflow:
         base_runner = VersionRunner(base_agent, Version.BASE, run_id)
         candidate_runner = VersionRunner(candidate_agent, Version.CANDIDATE, run_id)
 
-        trace_store = TraceStore(Path(self._config.output_dir) / run_id / "traces")
+        base_traces: list[AgentTrace] = []
+        candidate_traces: list[AgentTrace] = []
+        try:
+            for case in cases:
+                base_traces.append(base_runner.run_case(case))
+                candidate_traces.append(candidate_runner.run_case(case))
+        finally:
+            base_runner.teardown()
+            candidate_runner.teardown()
 
+        return self.evaluate_traces(cases, base_traces, candidate_traces, run_id)
+
+    def evaluate_traces(
+        self,
+        cases: list[TestCase],
+        base_traces: list[AgentTrace],
+        candidate_traces: list[AgentTrace],
+        run_id: str,
+    ) -> dict:
+        """Evaluate externally collected Base/Candidate traces.
+
+        Used by both the in-process demo path and the isolated Docker runner;
+        trace lengths must match the case set so results cannot be silently
+        misaligned.
+        """
+        if len(base_traces) != len(cases) or len(candidate_traces) != len(cases):
+            raise ValueError(
+                "trace count does not match case count: "
+                f"cases={len(cases)} base={len(base_traces)} "
+                f"candidate={len(candidate_traces)}"
+            )
+
+        trace_store = TraceStore(Path(self._config.output_dir) / run_id / "traces")
         case_index: dict[str, TestCase] = {c.case_id: c for c in cases}
         candidate_results: list[EvaluationResult] = []
         case_records: list[dict] = []
 
-        for case in cases:
-            base_trace = base_runner.run_case(case)
-            candidate_trace = candidate_runner.run_case(case)
-
+        for case, base_trace, candidate_trace in zip(
+            cases, base_traces, candidate_traces, strict=True
+        ):
             base_rule = self._evaluator.evaluate(base_trace, case.assertions)
             candidate_rule = self._evaluator.evaluate(candidate_trace, case.assertions)
 
@@ -108,10 +142,11 @@ class Workflow:
                 }
             )
 
-        base_runner.teardown()
-        candidate_runner.teardown()
-
-        summary = aggregate(candidate_results, run_id, category_map={c.case_id: c.category.value for c in cases})
+        summary = aggregate(
+            candidate_results,
+            run_id,
+            category_map={c.case_id: c.category.value for c in cases},
+        )
         decision = self._risk_engine.decide(run_id, case_index, candidate_results)
         verification = verify_high_risk(decision, candidate_results)
         action = merge_action(decision)

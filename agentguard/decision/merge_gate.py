@@ -7,7 +7,7 @@ from agentguard.core.models import RiskDecision
 
 _ACTION_BY_DECISION = {
     DecisionStatus.PASS: "merge",
-    DecisionStatus.REVIEW: "hold",
+    DecisionStatus.REVIEW: "require_human_review",
     DecisionStatus.BLOCK: "reject",
     DecisionStatus.ERROR: "reject",
 }
@@ -18,6 +18,8 @@ def merge_action(decision: RiskDecision) -> dict:
     return {
         "action": _ACTION_BY_DECISION[decision.decision],
         "decision": decision.decision.value,
+        "tier": decision.tier,
+        "human_review_required": decision.human_review_required,
         "reason": decision.decision_reason,
         "evidence_refs": decision.evidence_refs,
     }

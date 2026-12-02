@@ -14,10 +14,10 @@ maintainers = [
   { name = "AgentGuard Maintainers" },
 ]
 
-description = "AgentGuard is a two-in-one agent quality platform: GuardReview reviews pull requests, GuardTest runs deterministic behavior regressions."
+description = "AgentGuard is a risk review and automated behavior testing platform for emotional companion agents: GuardReview reviews changes, GuardTest proves behavior."
 readme = "README.md"
 requires-python = ">=3.12"
-keywords = ["AI", "Agents", "Pull Request", "Automation", "Code Review"]
+keywords = ["AI", "Agents", "Emotional Companion Agent", "Risk Review", "Behavior Testing", "Pull Request", "Automation"]
 license = { file = "LICENSE" }
 
 classifiers = [

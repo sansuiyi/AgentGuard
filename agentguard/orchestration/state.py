@@ -25,3 +25,4 @@ class AgentGraphState(TypedDict, total=False):
     decision_history: List[str]
     audit_events: List[AuditEvent]
     trajectory: List[TrajectoryStep]
+    context_stats: dict[str, int]

@@ -35,3 +35,21 @@ def test_smoke_selection_prefers_higher_priority(dataset_dir: Path) -> None:
 def test_full_selection_returns_all(dataset_dir: Path) -> None:
     cases = load_dataset(dataset_dir)
     assert len(select_cases(cases, "full")) == 300
+
+
+def test_impact_selection_filters_to_affected_capability(dataset_dir: Path) -> None:
+    cases = load_dataset(dataset_dir)
+    selected = select_cases(
+        cases,
+        "impact",
+        impact_categories=["memory"],
+        scope_tags=["long_term_memory"],
+    )
+    assert selected
+    assert {case.category.value for case in selected} == {"memory"}
+    assert all("long_term_memory" in case.tags for case in selected)
+
+
+def test_impact_selection_without_scope_keeps_full_coverage(dataset_dir: Path) -> None:
+    cases = load_dataset(dataset_dir)
+    assert len(select_cases(cases, "impact")) == 300

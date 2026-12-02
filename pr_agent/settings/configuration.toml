@@ -345,6 +345,14 @@ workspace_max_matches = 50  # cap symbol-search hits
 workspace_max_scan_files = 2000  # cap files scanned by a symbol search
 workspace_allowed_extensions = [".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".java", ".go", ".rs", ".md", ".toml", ".yaml", ".yml", ".json"]
 
+[integration]
+# GuardReview → GuardTest hand-off. When enabled, a completed agent review writes
+# a structured ReviewArtifact that the integration orchestrator
+# (`agentguard integrate --review-artifact <path>`) consumes to trigger GuardTest.
+# GuardReview only emits the contract object; it never imports GuardTest.
+enabled = false  # write ReviewArtifact after an agent review completes
+artifact_dir = "reports/integration/review-artifacts"  # where ReviewArtifact JSON files are written
+
 [github]
 # The type of deployment to create. Valid values are 'app' or 'user'.
 deployment_type = "user"

@@ -41,3 +41,8 @@ class RuntimeExecutionError(AgentGuardError):
 
 class TraceMissingError(AgentGuardError):
     """A required trace was not produced for a case/version pair."""
+
+
+class IntegrationError(AgentGuardError):
+    """The GuardReview → GuardTest integration contract failed validation."""
+

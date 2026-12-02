@@ -312,17 +312,90 @@ class PRReviewer:
             "; ".join(decision.reasons),
         )
         if decision.use_federation:
-            final_answer, _merged = await agent_federation.run_federation_review(
+            final_answer, merged = await agent_federation.run_federation_review(
                 diff_files, federation_policy
             )
+            findings = list(merged or [])
         else:
-            runner = agent_runner.ReviewAgentRunner()
+            import os
+
+            from agentguard.analysis.impact import resolve_repository_root
+
+            repository = str(getattr(self.git_provider, "repo_slug", "") or "")
+            runner = agent_runner.ReviewAgentRunner(
+                repository_root=resolve_repository_root(repository, os.getcwd())
+            )
             state = await runner.run(diff_files)
             final_answer = getattr(state, "final_answer", None) or ""
+            findings = list(getattr(state, "findings", []) or [])
         self.prediction = final_answer
+        self._emit_review_artifact(findings, diff_files)
         if final_answer and get_settings().config.publish_output:
             self.git_provider.publish_comment(final_answer)
         return True
+
+    def _emit_review_artifact(self, findings: list, diff_files: list) -> None:
+        """Write the structured ReviewArtifact consumed by the integration layer.
+
+        GuardReview only produces the contract object; it never imports GuardTest.
+        Failures are logged and never break the review itself.
+        """
+        import os
+        from pathlib import Path
+
+        from agentguard.analysis.impact import analyze_impact, resolve_repository_root
+        from agentguard.integration.contracts import MappingStatus
+        from agentguard.integration.review_bridge import artifact_from_review
+
+        settings = get_settings()
+        try:
+            enabled = bool(settings.integration.enabled)
+            artifact_dir = str(settings.integration.artifact_dir)
+        except Exception:
+            return
+        if not enabled:
+            return
+
+        try:
+            pr = getattr(self.git_provider, "pr", None)
+            base_sha = str(getattr(getattr(pr, "base", None), "sha", "") or "")
+            head_sha = str(getattr(getattr(pr, "head", None), "sha", "") or "")
+            if not base_sha or not head_sha:
+                get_logger().warning("integration: PR SHAs unavailable; ReviewArtifact not written")
+                return
+            pr_number = getattr(pr, "number", None)
+            repository = str(getattr(self.git_provider, "repo_slug", "") or self.pr_url)
+            run_id = f"review-{pr_number or 'local'}-{head_sha[:7]}"
+            # Deterministic AST + call-chain impact analysis gives GuardTest a
+            # real test scope instead of always running the full dataset.
+            impact = analyze_impact(
+                diff_files,
+                repository_root=resolve_repository_root(repository, os.getcwd()),
+            )
+            artifact = artifact_from_review(
+                findings,
+                run_id=run_id,
+                base_sha=base_sha,
+                head_sha=head_sha,
+                repository=repository,
+                pr_number=pr_number,
+                affected_capabilities=impact.capabilities,
+                mapping_status=(
+                    MappingStatus.AVAILABLE
+                    if impact.capabilities
+                    else MappingStatus.UNAVAILABLE
+                ),
+                change_summary=[
+                    getattr(f, "filename", "") for f in diff_files if getattr(f, "filename", "")
+                ],
+                evidence={"source": "guardreview", "impact": impact.model_dump()},
+            )
+            path = Path(artifact_dir) / f"{run_id}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
+            get_logger().info(f"GuardReview ReviewArtifact written: {path}")
+        except Exception as exc:  # artifact emission must never fail the review
+            get_logger().warning(f"integration: failed to write ReviewArtifact: {exc}")
 
     async def run(self) -> None:
         init_run_details()

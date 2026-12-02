@@ -240,3 +240,6 @@ class RiskDecision(BaseModel):
     p0_count: int = 0
     p1_count: int = 0
     warnings: list[str] = Field(default_factory=list)
+    # Tiered gate: auto (pass), human_review (Human-in-the-Loop) or block.
+    tier: str = "auto"
+    human_review_required: bool = False

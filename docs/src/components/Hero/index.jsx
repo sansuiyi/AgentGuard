@@ -194,9 +194,9 @@ export default function Hero() {
       <div className={styles.intro}>
         <h1 className={styles.title}>AgentGuard</h1>
         <p className={styles.lede}>
-          AgentGuard pairs GuardReview, a bounded AI agent that reviews pull requests, with GuardTest,
-          an offline regression harness that diffs a golden and a candidate agent. Run both from the
-          terminal, your CI or a PR comment.
+          AgentGuard is built for emotional companion agents. GuardReview reviews every change for
+          memory, emotion, persona and safety risk before merge; GuardTest replays the golden
+          dataset against the new build before release.
         </p>
         <div className={styles.actions}>
           <Link className={styles.primary} to="/installation/">

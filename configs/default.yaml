@@ -42,3 +42,28 @@ demo:
   agent_name: 小守
   tone: gentle
   base_latency_ms: 5.0
+
+integration:
+  # GuardReview → GuardTest orchestration. The diff→capability mapper is a
+  # NOT_IMPLEMENTED extension point, so behavior tests always run the full
+  # golden dataset instead of skipping coverage.
+  output_dir: reports/integration
+  force_full_when_mapping_unavailable: true
+  min_sha_length: 7
+  # Unified-decision precedence: critical review findings block, high findings
+  # require review, and GuardTest BLOCK/ERROR always wins.
+  block_on_critical_review_finding: true
+  review_on_high_review_finding: true
+  critical_confidence_threshold: 0.6
+
+isolation:
+  # Git worktree + Docker isolation for a real Base/Candidate agent repo.
+  # Off by default: the offline demo runs both versions in-process.
+  enabled: false
+  repository: "."
+  worktree_root: reports/worktrees
+  image: ""
+  docker_bin: docker
+  network: none
+  timeout_seconds: 120.0
+  adapter: "agentguard.runtime.demo_agent:DemoAgent"

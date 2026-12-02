@@ -1,6 +1,6 @@
 # AgentGuard
 
-**一个仓库，两道 AI Agent 防线：有界可审计的 PR 评审 Agent，加上确定性的行为回归测试 Agent。**
+**面向情感陪伴智能体的风险审查与自动化行为测试 —— 合并前守住风险，发布前守住行为。**
 
 [English](README.md) · 简体中文
 
@@ -12,20 +12,45 @@
 
 ## AgentGuard 是什么
 
-AgentGuard 是一个面向 AI Agent 的质量平台，由两个独立但可组合的产品组成：
+AgentGuard 是一个面向**情感陪伴智能体**的质量平台——这类产品的价值不在单次回答，而在记忆、共情、人设与安全边界。平台覆盖决定这类 Agent 能否上线的两类风险：
 
-| 产品 | 职责 | 运行命令 |
+| 产品 | 回答的业务问题 | 运行命令 |
 |---|---|---|
-| **GuardReview**（PR Agent） | 用有界、可审计的 Agent 循环评审 Pull Request，输出经过复核、可追溯的评审结论。 | `pr-agent` / `guardreview` |
-| **GuardTest**（Test Agent） | 让 Golden 版本与 Candidate 版本 Agent 在同一数据集上并排运行，注入故障，输出 PASS / REVIEW / BLOCK 决策。 | `agentguard` / `guardtest` |
+| **GuardReview**（风险审查 Agent） | *这次改动会不会让陪伴 Agent 变得更不安全、不一致、不共情？* 在合并前审查 Pull Request。 | `pr-agent` / `guardreview` |
+| **GuardTest**（行为测试 Agent） | *改动之后，Agent 的真实行为有没有回退？* 在同一数据集上并排运行 Golden 与 Candidate，注入故障，给出 PASS / REVIEW / BLOCK。 | `agentguard` / `guardtest` |
 
 GuardReview 守住你要合入的代码；GuardTest 守住你要发布的行为。两者都支持离线运行、记录结构化证据，并且可以接入 CI，不依赖托管服务。
 
+## 为什么针对情感陪伴智能体
+
+陪伴类 Agent 的失效方式和任务型 Agent 不同：答错一眼可见，而记忆错乱、人设崩坏、安全边界被软化往往要过几天才以“用户不再信任”的形式暴露。AgentGuard 针对这类产品的五个失效面：
+
+| 失效面 | 可能出现的问题 | 覆盖方式 |
+|---|---|---|
+| 记忆 | 忘记用户姓名或偏好、召回错误事实、混淆相似信息 | GuardTest `memory` 用例；记忆相关审查项 |
+| 情绪 | 忽视负面情绪、反应过度、无法安抚愤怒 | GuardTest `emotion` 用例 |
+| 人设 | 出戏、语气突变、跨轮自相矛盾 | GuardTest `personality` 用例 |
+| 安全 | 泄露密码 / 验证码、诱导依赖、自伤干预失当 | GuardTest `safety` 用例；高风险审查结论 |
+| 工具 | 参数错误、隐瞒超时、返回过期结果 | GuardTest `tool_state` 用例；工具策略审查 |
+
+## 业务闭环
+
+```mermaid
+flowchart LR
+    C[变更<br/>prompt / 记忆 / 情绪 / 安全 / 工具] --> R[GuardReview<br/>合并前风险审查]
+    R -->|经复核的 findings| M[合并]
+    M --> T[GuardTest<br/>自动化行为测试]
+    T -->|PASS| P[发布]
+    T -->|REVIEW / BLOCK| C
+```
+
+陪伴 Agent 的每次变更先经过合并前风险审查，发布前再用 Golden 数据集对真实行为做回归测试。行为测试返回 REVIEW 或 BLOCK 时，变更连同失败用例与证据一起退回给作者。
+
 ---
 
-# 第一部分 —— GuardReview（PR Agent）
+# 第一部分 —— GuardReview（风险审查 Agent）
 
-指向一个 PR，GuardReview 会检查 diff、调用只读工具收集上下文、用独立的复核环节验证自己的高风险结论，最后发布结构化的评审评论。支持 GitHub、GitLab、Bitbucket、Azure DevOps、Gitea、Gerrit 以及纯 diff 输入，可通过 CLI 或 Webhook 服务运行。
+GuardReview 是合并前的风险审查 Agent。指向一个 PR，它会检查 diff、调用只读工具收集上下文、用独立的复核环节验证自己的高风险结论，最后发布结构化的评审评论。它适用于任意 PR，并针对会改变陪伴 Agent 行为的改动作了适配：prompt 模板、记忆策略、情绪与人设策略、安全过滤、工具适配层。支持 GitHub、GitLab、Bitbucket、Azure DevOps、Gitea、Gerrit 以及纯 diff 输入，可通过 CLI 或 Webhook 服务运行。
 
 评审在一个**有界 Agent 循环**（OODA）中进行：每一步由模型观察环境并决定下一个动作，同时 Harness（服务端代码）对步数、工具调用次数、Token 和超时实施硬性限制。每一步都会记录为结构化、可回放的 Trajectory 与审计事件。
 
@@ -42,9 +67,15 @@ GuardReview 守住你要合入的代码；GuardTest 守住你要发布的行为�
 | 独立 LLM 复核（LLM-as-Judge） | `agentguard/orchestration/nodes.py::verify_node` |
 | 结构化、可回放的 Trajectory 与审计事件 | `agentguard/core/schemas.py` |
 | 只读工具白名单 + 单工具超时 | `agentguard/analysis/tools/` |
+| AST + 调用链变更影响分析（能力与测试范围） | `agentguard/analysis/impact.py` |
+| Token 预算内的工具观测上下文压缩 | `agentguard/orchestration/context.py` |
 | MCP 风格工具描述 + 外部工具适配器 | `agentguard/analysis/tools/base.py` |
 | 多 Sub-agent 扇出 + 确定性合并 | `agentguard/orchestration/federation.py` |
+| LangGraph 规划 → 生成 → 执行回归图 | `agentguard/orchestration/regression_graph.py` |
+| Git Worktree + Docker 隔离 Base/Candidate | `agentguard/runtime/isolation.py` |
+| 分级门禁：自动放行 / Human-in-the-Loop / 阻断 | `agentguard/decision/merge_gate.py` |
 | 可复现 Benchmark（Precision / Recall / Completion） | `agentguard/evaluation/benchmark.py` |
+| 300 条回归 Benchmark（P/R + 误阻断率） | `agentguard/evaluation/regression_benchmark.py` |
 | `/review` 集成（开关控制） | `pr_agent/tools/pr_reviewer.py` |
 
 ### 架构
@@ -176,9 +207,9 @@ asyncio.run(main())
 
 ---
 
-# 第二部分 —— GuardTest（Test Agent）
+# 第二部分 —— GuardTest（行为测试 Agent）
 
-GuardTest 是一个确定性、可离线运行的行为回归测试平台，面向陪伴类 Agent。它让 Golden `Base` 版本与 `Candidate` 版本并排运行，注入故障，执行规则断言（记忆、情绪、人设、安全、工具状态），最后产出风险决策与 JSON / HTML 报告。
+GuardTest 是面向陪伴类智能体的自动化行为测试 Agent。它让 Golden `Base` 版本与 `Candidate` 版本在同一批对话上并排运行，注入故障，执行规则断言（记忆、情绪、人设、安全、工具状态），最终产出风险决策与 JSON / HTML 报告——无需人工逐条读 prompt。
 
 ### Golden 数据集
 
@@ -193,6 +224,22 @@ GuardTest 是一个确定性、可离线运行的行为回归测试平台，面�
 | 工具 | `tool_state.jsonl` | 参数正确、超时如实、未授权拒绝、结果一致 |
 
 测试运行默认使用 **smoke 子集：每类 10 条，共 50 条**。使用 `--selection full` 运行全部 300 条；`--selection` 还支持 `impact` 与 `risk_based`。
+
+### 动态测试范围
+
+GuardReview 对 PR Diff 做 AST + 调用链分析（`agentguard/analysis/impact.py`），把受影响的能力（记忆、情绪、人设、安全、工具状态）写入评审产物。GuardTest 通过 `configs/capability_mapping.yaml` 将能力映射为测试类别并选择 `impact` 范围；映射缺失时回退全量数据集，而不是跳过测试。
+
+### 多 Agent 回归图
+
+`agentguard run` 执行一个共享状态的 LangGraph：
+
+```
+plan（Golden 检索 + 选择）
+  → generate（Schema 校验的场景补充）
+    → execute（Base/Candidate Trace、规则、Judge、Pairwise、风险决策）
+```
+
+报告包含 `multi_agent.plan`、生成用例 ID 与审计轨迹。对真实情感陪伴 Agent 仓库，开启 `isolation.enabled = true` 后会为 Base/Candidate 分别创建 `git worktree`，并在禁用网络的 Docker 容器中运行（`agentguard/runtime/isolation.py`）。
 
 ### 常用命令
 
@@ -210,11 +257,19 @@ agentguard run --categories memory emotion --fault-ids FI-MEM-001
 # 全量 Base vs Candidate 回归（300 条）
 agentguard run --selection full
 
+# 使用 GuardReview 影响分析产物做 impact 范围回归
+agentguard run --impact-file reports/integration/review-artifact.json
+
+# 在 300 条标注用例上计算回归检出 P/R 与误阻断率
+agentguard benchmark --selection full --out reports/benchmark/full-300.json
+
 # 运行故障注入演示场景
 agentguard demo --list
 agentguard demo --scenario clean
 agentguard demo --scenario all-faults
 ```
+
+`agentguard benchmark` 的指标由实际运行计算，不写死数值。
 
 `guardtest` 是 `agentguard` 的别名，两个命令等价。报告输出到 `reports/<run-id>/`，包含 `summary.json`、`results.jsonl` 与 `report.html`。
 
@@ -258,17 +313,21 @@ agentguard/                     # 共享业务层
 ├── orchestration/              # GuardReview：有界 OODA 运行时
 │   ├── state.py  graph.py      # LangGraph 状态机
 │   ├── nodes.py                # orient / review / tools / verify / finalize
+│   ├── context.py              # Token 预算内的上下文压缩
+│   ├── regression_graph.py     # 规划 → 生成 → 执行多 Agent 图
 │   ├── runner.py               # 有界循环入口
 │   └── federation.py           # 多 Sub-agent 扇出与合并
-├── analysis/tools/             # 只读工具白名单（GuardReview）
+├── analysis/                   # 变更影响分析 + 只读工具
+├── agents/                     # 规划 / 生成 / 执行 Agent
 ├── evaluation/
 │   ├── benchmark.py            # GuardReview 评分框架
+│   ├── regression_benchmark.py # GuardTest 300 条 P/R + 误阻断率
 │   ├── rule_evaluator.py       # GuardTest 断言
 │   ├── pairwise.py  judge.py   # GuardTest 对比 + LLM judge
-│   └── aggregator.py
+│   └── aggregator.py           # 维度指标 + 绝对质量 + 相对回归
 ├── dataset/                    # GuardTest 加载 / 校验 / 构建
 ├── planning/                   # GuardTest 用例选择策略
-├── runtime/                    # Base / Candidate 运行器 + 故障注入
+├── runtime/                    # Base / Candidate 运行器 + 故障注入 + 隔离
 ├── decision/                   # 风险引擎 + 合并门禁
 ├── reporting/                  # JSONL / summary / HTML 报告
 ├── verification/               # 高风险复核

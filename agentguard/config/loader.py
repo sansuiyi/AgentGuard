@@ -49,6 +49,24 @@ _DEFAULTS: dict[str, Any] = {
         "tone": "gentle",
         "base_latency_ms": 5.0,
     },
+    "integration": {
+        "output_dir": "reports/integration",
+        "force_full_when_mapping_unavailable": True,
+        "min_sha_length": 7,
+        "block_on_critical_review_finding": True,
+        "review_on_high_review_finding": True,
+        "critical_confidence_threshold": 0.6,
+    },
+    "isolation": {
+        "enabled": False,
+        "repository": ".",
+        "worktree_root": "reports/worktrees",
+        "image": "",
+        "docker_bin": "docker",
+        "network": "none",
+        "timeout_seconds": 120.0,
+        "adapter": "agentguard.runtime.demo_agent:DemoAgent",
+    },
 }
 
 # Environment variables that may override config. Names are upper-snake and

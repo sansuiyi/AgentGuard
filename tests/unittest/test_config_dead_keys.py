@@ -149,6 +149,44 @@ _ALLOWLIST = {
     ): "cfg.get(\"telegram_chat_id\") in pr_agent/algo/output_sinks.py",
 }
 
+# [agent_exec] belongs to GuardReview but is consumed by the agentguard package,
+# which reads the section as a whole (settings.get("agent_exec", {})). The
+# pr_agent-only dotted-path scan therefore cannot see these readers.
+_ALLOWLIST.update(
+    {
+        ("agent_exec", key): "agent_exec = get_settings().get('agent_exec', {}) in "
+        "agentguard/orchestration/runner.py (enabled) and agentguard/core/policy.py "
+        "(harness budgets, federation, workspace tool)"
+        for key in (
+            "enabled",
+            "enforce_tool_whitelist",
+            "federation_dedup_line_window",
+            "federation_dedup_title_threshold",
+            "federation_enabled",
+            "federation_max_concurrency",
+            "federation_max_files_per_batch",
+            "federation_max_total_llm_calls",
+            "federation_min_diff_tokens",
+            "federation_min_files",
+            "loop_detection_window",
+            "max_steps",
+            "max_tokens",
+            "max_tool_calls",
+            "review_model",
+            "tool_timeout_seconds",
+            "verify_confidence_threshold",
+            "verify_context_lines",
+            "verify_model",
+            "workspace_allowed_extensions",
+            "workspace_max_file_bytes",
+            "workspace_max_matches",
+            "workspace_max_scan_files",
+            "workspace_mcp_enabled",
+            "workspace_root",
+        )
+    }
+)
+
 
 def _read_sources() -> str:
     return "\n".join(

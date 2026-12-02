@@ -15,6 +15,7 @@ registered only when explicitly enabled with a root directory.
 from typing import Any, List, Optional
 
 from agentguard.analysis.tools import (
+    AnalyzeImpactTool,
     FindReferencesTool,
     ReadFileContextTool,
     RunStaticAnalysisTool,
@@ -37,8 +38,14 @@ def is_enabled() -> bool:
 class ReviewAgentRunner:
     """Runs the bounded tool-use review loop over a PR diff."""
 
-    def __init__(self, ai_handler_factory=None, llm: Optional[AgentLLM] = None) -> None:
+    def __init__(
+        self,
+        ai_handler_factory=None,
+        llm: Optional[AgentLLM] = None,
+        repository_root: Optional[str] = None,
+    ) -> None:
         self._policy = load_policy()
+        self._repository_root = repository_root or self._default_repository_root()
         # An injected llm wins (used by the federation to share a global budget);
         # otherwise AgentLLM defaults to LiteLLMAIHandler and None must not override it.
         if llm is not None:
@@ -54,12 +61,26 @@ class ReviewAgentRunner:
         with_model = getattr(self._llm, "with_model", None)
         self._verify_llm = with_model(verify_model) if callable(with_model) else self._llm
 
+    @staticmethod
+    def _default_repository_root() -> Optional[str]:
+        """Use the configured workspace root; never assume the service checkout."""
+        try:
+            from agentguard.core.policy import load_workspace_policy
+
+            workspace = load_workspace_policy()
+            if workspace.enabled and workspace.root:
+                return workspace.root
+        except Exception:  # settings are optional in standalone runs
+            return None
+        return None
+
     def build_registry(self, diff_files: List[Any]):
         """Build the whitelist: built-in read-only tools plus optional workspace tool."""
         tools = [
             ReadFileContextTool(diff_files),
             FindReferencesTool(diff_files),
             RunStaticAnalysisTool(diff_files),
+            AnalyzeImpactTool(diff_files, self._repository_root),
         ]
         workspace_tool = build_workspace_tool()
         if workspace_tool is not None:
@@ -82,6 +103,7 @@ class ReviewAgentRunner:
             "decision_history": [],
             "audit_events": [],
             "trajectory": [],
+            "context_stats": {},
         }
 
         result = await graph.ainvoke(

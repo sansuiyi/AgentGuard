@@ -68,7 +68,7 @@ to-do list.
 | `repo_context_files` | ["AGENTS.md"] | Repository-relative files (e.g. AGENTS.md, CLAUDE.md) to include as AI prompt context; set to [] to disable local context. A structured entry {"repo_id" = ..., "file_path" = ...} selects a sibling default-branch file from the same namespace/owner; repo_id must be in the host-issued repo_context_sibling_repos allowlist below. Reads use the sibling default branch and share repo_context_max_lines; repository settings may select entries, comment arguments cannot override this key |
 | `repo_context_from_default_branch` | true | Read repo context files from the repository default branch (trusts only default-branch content). Set to false to read from the PR target branch instead. |
 | `repo_context_max_lines` | 500 | Maximum total rendered lines for repo context, including wrapper tags |
-| `repo_context_sibling_repos` | [] | Host-only list of approved sibling repository identifiers (GitHub owner/repo, GitLab group/project or numeric ID strings) that repo_context_files sibling entries may select. On GitHub, this also approves repositories for linked-issue and sub-issue ticket context. Empty disables sibling reads. Approve only repositories whose content may be disclosed in consuming PRs, because the actor check bounds who triggers a read, not who chose the target or where the output lands. Repository settings and comment arguments cannot change this list. Canonical identities and owning namespaces are checked after resolution |
+| `repo_context_sibling_repos` | [] | Host-only list of approved sibling repository identifiers (GitHub owner/repo, GitLab group/project or numeric ID strings) that repo_context_files sibling entries and GitHub ticket lookups may select. Empty disables sibling reads. Approve only repositories whose content may be disclosed in consuming PRs, because the actor check bounds who triggers a read, not who chose the target or where the output lands. Repository settings and comment arguments cannot change this list. Canonical identities and owning namespaces are checked after resolution |
 | `repo_context_max_sibling_files` | 5 | Maximum number of sibling-repository files fetched per repo-context build. The fetch count is bounded separately from repo_context_max_lines so selected sibling files cannot trigger an unbounded number of cross-repository calls; sibling files still compete for the repo_context_max_lines budget. Host-only (cannot be raised by a repository's .pr_agent.toml or a comment command) and clamped to a hard ceiling of 20 fetches per build. |
 **token limits**
 
@@ -168,7 +168,7 @@ to-do list.
 | `persistent_comment` | true |  |
 | `review_heading` | "PR Reviewer Guide" | Visible base heading for full and incremental review comments. Identity is tracked separately. |
 | `persistent_finding_state` | true | Persist review finding state across complete review runs. |
-| `max_previous_findings_chars` | 8000 | Character budget for the findings stored by earlier reviews, given to /review as context so it keeps their wording instead of re-raising them reworded, and skips findings whose GitLab inline thread a human resolved (needs persistent_finding_state); 0 disables it. |
+| `max_previous_findings_chars` | 8000 | Character budget for the findings stored by earlier reviews, given to /review as context so it keeps their wording instead of re-raising them reworded (needs persistent_finding_state); 0 disables it. |
 | `inline_key_issues` | false | Publish each review finding as an inline comment where the provider can verify inline-comment publication (GitHub, Bitbucket Cloud, Azure DevOps, GitLab). |
 | `extra_instructions` | "" |  |
 | `num_max_findings` | 3 |  |
@@ -321,6 +321,45 @@ _This section only documents commented-out examples; see the [TOML source](https
 | `exclude_root_readme` | false |  |
 | `supported_doc_exts` | [".md", ".mdx", ".rst"] |  |
 | `enable_help_text` | false |  |
+
+
+## `[agent_exec]` {#agent_exec}
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | false | AgentGuard multi-step agent loop (pr_agent/agent_exec). Disabled by default so the existing single-shot /review pipeline is unchanged until the agent is explicitly enabled. The budgets below are enforced in server code, not the prompt. |
+| `max_steps` | 6 | maximum review/decide iterations before the loop must stop |
+| `max_tool_calls` | 4 | maximum tool executions across a single PR review |
+| `max_tokens` | 20000 | reserved token budget for the agent run (informational bound) |
+| `tool_timeout_seconds` | 10.0 | per-tool execution timeout |
+| `verify_confidence_threshold` | 0.6 | high-risk findings below this confidence trigger verification (Jev) |
+| `loop_detection_window` | 3 | force finalize when the last N decision signatures repeat |
+| `enforce_tool_whitelist` | true | refuse tools not in the first-phase whitelist (harness) |
+| `review_model` | "deepseek/deepseek-v4-flash" | first (review) pass model; empty = config.model |
+| `verify_model` | "deepseek/deepseek-v4-pro" | independent (verify) pass model; empty = review_model |
+| `verify_context_lines` | 30 | lines of real source before/after the finding handed to the verifier |
+| `federation_enabled` | false | fan out one bounded sub-agent per file batch for large PRs |
+| `federation_min_files` | 4 | below this file count a single runner is cheaper than fan-out |
+| `federation_min_diff_tokens` | 6000 | estimated diff tokens (~4 chars/token) above which fan out, even for one huge file |
+| `federation_max_files_per_batch` | 1 | diff files per sub-agent batch |
+| `federation_max_concurrency` | 3 | cap concurrent sub-agents to avoid hammering the provider |
+| `federation_max_total_llm_calls` | 60 | hard cap on real LLM calls across the whole federation run |
+| `federation_dedup_line_window` | 5 | findings on the same file within this many lines may be duplicates |
+| `federation_dedup_title_threshold` | 0.5 | title token-overlap (Jaccard) needed to treat two findings as the same issue |
+| `workspace_mcp_enabled` | false | register the read-only workspace tool |
+| `workspace_root` | "" | explicit workspace directory; empty disables the tool |
+| `workspace_max_file_bytes` | 262144 | refuse files larger than this (use symbol search instead) |
+| `workspace_max_matches` | 50 | cap symbol-search hits |
+| `workspace_max_scan_files` | 2000 | cap files scanned by a symbol search |
+| `workspace_allowed_extensions` | [".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".java", ".go", ".rs", ".md", ".toml", ".yaml", ".yml", ".json"] |  |
+
+
+## `[integration]` {#integration}
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | false | write ReviewArtifact after an agent review completes |
+| `artifact_dir` | "reports/integration/review-artifacts" | where ReviewArtifact JSON files are written |
 
 
 ## `[github]` {#github}

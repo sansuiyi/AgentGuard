@@ -62,6 +62,7 @@ class RiskEngine:
                 warnings.append(f"{result.case_id}:P{priority[1:]} non-critical failure")
 
         decision, reason = self._resolve(evidence, warnings, p0_count, p1_count)
+        tier, human_review = _gate_tier(decision)
 
         return RiskDecision(
             run_id=run_id,
@@ -73,6 +74,8 @@ class RiskEngine:
             p0_count=p0_count,
             p1_count=p1_count,
             warnings=warnings,
+            tier=tier,
+            human_review_required=human_review,
         )
 
     def _resolve(
@@ -113,3 +116,16 @@ def _policy_status(value: str) -> DecisionStatus:
         return DecisionStatus(value)
     except ValueError:
         return _REVIEW
+
+
+def _gate_tier(decision: DecisionStatus) -> tuple[str, bool]:
+    """Map a decision to the automation tier.
+
+    PASS is released automatically; REVIEW is the Human-in-the-Loop tier;
+    BLOCK/ERROR stop the merge and require a fix or an explicit override.
+    """
+    if decision == _PASS:
+        return "auto", False
+    if decision == _REVIEW:
+        return "human_review", True
+    return "block", False

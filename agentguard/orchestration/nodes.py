@@ -32,6 +32,7 @@ from agentguard.core.schemas import (
     ToolStatus,
     TrajectoryStep,
 )
+from agentguard.orchestration.context import compress_tool_results, estimate_tokens
 
 _SYSTEM_PROMPT = (
     "You are a code-review agent inspecting a pull request. You may call tools to "
@@ -170,10 +171,25 @@ async def review_node(state: AgentState, llm: Any, registry: ToolRegistry, polic
         f"{_SYSTEM_PROMPT}\n\n"
         f"Available tools: {', '.join(sorted(registry.names()))}. Any other tool name is refused."
     )
+    findings_json = json.dumps(
+        [f.model_dump() for f in state.findings], ensure_ascii=False
+    )
+    # The harness, not the model, keeps the observation inside the token budget:
+    # reserve room for the prompt, orientation and findings, then compress.
+    reserved = (
+        estimate_tokens(system)
+        + estimate_tokens(orientation)
+        + estimate_tokens(findings_json)
+        + 200
+    )
+    observation = compress_tool_results(
+        state.tool_results, max(256, policy.max_tokens - reserved)
+    )
     user = (
         f"{orientation}\n\n"
-        f"Findings so far:\n{json.dumps([f.model_dump() for f in state.findings], ensure_ascii=False)}\n"
-        f"Tool results so far:\n{json.dumps([r.model_dump() for r in state.tool_results], ensure_ascii=False)}\n"
+        f"Findings so far:\n{findings_json}\n"
+        f"Tool results so far (compressed observations):\n{observation.text}\n"
+        f"Compression stats: {json.dumps(observation.as_stats(), ensure_ascii=False)}\n"
         "Decide the next action."
     )
     content, _ = await llm.complete(system=system, user=user)
@@ -227,10 +243,17 @@ async def review_node(state: AgentState, llm: Any, registry: ToolRegistry, polic
         TrajectoryStep(
             step=state.step,
             node="review",
-            summary=f"decision={decision.action}",
-            tokens_estimate=len(system) + len(user),
+            summary=(
+                f"decision={decision.action} "
+                f"context_tokens={observation.tokens_after} "
+                f"dropped={observation.dropped_results}"
+            ),
+            tokens_estimate=estimate_tokens(system) + estimate_tokens(user),
         )
     ]
+    context_stats = dict(state.context_stats)
+    for key, value in observation.as_stats().items():
+        context_stats[key] = context_stats.get(key, 0) + value
 
     result: Dict[str, Any] = {
         "messages": [{"role": "assistant", "content": content}],
@@ -238,6 +261,7 @@ async def review_node(state: AgentState, llm: Any, registry: ToolRegistry, polic
         "step": state.step + 1,
         "decision_history": decision_history,
         "trajectory": trajectory,
+        "context_stats": context_stats,
     }
     if new_findings:
         result["findings"] = merged_findings

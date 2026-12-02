@@ -23,7 +23,7 @@ const codeTheme = {
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: 'AgentGuard',
-  tagline: 'Bounded AI code review and deterministic agent behavior regression testing',
+  tagline: 'Risk review and automated behavior testing for emotional companion agents',
   url: 'https://docs.pr-agent.ai',
   baseUrl: '/',
   // The MkDocs site published directory URLs, and pr_agent/tools/pr_help_message.py
